@@ -1,0 +1,11 @@
+import { Globe, Loader2, Check, ArrowUpRight } from "lucide-react";
+import { safeWebSource, type SearchActivity, type WebSource } from "@/lib/chat-features";
+export function ResearchActivity({ search, sources = [], active }: { search?: SearchActivity | undefined; sources?: WebSource[] | undefined; active: boolean }) {
+  const safeSources = sources.flatMap((source) => { const safe = safeWebSource(source.url, source.title); return safe ? [safe] : []; });
+  if (!search && !safeSources.length) return null;
+  const searching = active && search?.status === "searching";
+  return <div className="space-y-2">
+    {search && <details open={searching} className="border-l-2 border-chart-3/40 pl-3"><summary className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground" role="status">{searching ? <Loader2 className="size-3.5 animate-spin text-chart-3" /> : <Check className="size-3.5 text-success" />}{searching ? "Searching the web…" : "Web research"}<span className="ml-auto text-[10px]">{safeSources.length ? `${safeSources.length} sources` : ""}</span></summary>{search.queries.length > 0 && <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{search.queries.map((query) => <li key={query} className="flex gap-2 break-all"><Globe className="mt-0.5 size-3 shrink-0" />{query}</li>)}</ul>}</details>}
+    {safeSources.length > 0 && <details open><summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">Sources · {safeSources.length}</summary><ul className="mt-2 grid gap-2 sm:grid-cols-2">{safeSources.map((source, i) => <li key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer" className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 hover:border-chart-3/50"><span className="flex size-6 shrink-0 items-center justify-center rounded bg-chart-3/10 text-[10px] text-chart-3">{i + 1}</span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{source.title}</span><span className="block truncate text-[10px] text-muted-foreground">{new URL(source.url).hostname}</span></span><ArrowUpRight className="size-3 shrink-0 text-muted-foreground" /></a></li>)}</ul></details>}
+  </div>;
+}

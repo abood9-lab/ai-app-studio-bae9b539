@@ -14,4 +14,11 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches the public community feed and shared post links", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/community").at(-1)?.routeId).toBe("/community");
+    expect(router.matchRoutes("/community", { tab: "reels" }).at(-1)?.routeId).toBe("/community");
+  });
 });

@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796302414437,
+      "tag": "0000_import_core_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796302440494,
+      "tag": "0001_native_builds_and_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796392278921,
+      "tag": "0002_chat_organization_and_private_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796486562097,
+      "tag": "0003_project_checkpoints",
+      "breakpoints": true
+    }
+  ]
+}
