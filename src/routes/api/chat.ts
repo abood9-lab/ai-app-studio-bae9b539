@@ -2,6 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { streamResponse, GatewayError, type ResponsesRequest } from "@lovable.dev/ai-gateway";
 import { attachmentSchema, IMAGE_LIMIT, ownsImagePath, safeWebSource, type ChatStreamEvent, type WebSource } from "@/lib/chat-features";
+import {
+  externalProviderInstructions,
+  geminiResearchTools,
+  openRouterResearchTools,
+  readGeminiChunk,
+  readOpenRouterChunk,
+} from "@/lib/provider-research";
 import { z } from "zod";
 import { designSystemPrompt } from "@/lib/design-policy";
 import { AGENT_MAX_STEPS, agentSystemPrompt } from "@/lib/agent";
@@ -75,7 +82,7 @@ const SITE_IDENTITY = [
   "- Modes: Build (writes code), Plan (discovery questions, then a Markdown implementation plan), Design (visual edits on the preview), Agent (autonomous multi-step builder that runs commands in a Daytona Linux sandbox and fixes its own errors), Multi-Agent (a team: Supervisor, Architect, Coder, DevOps, Reviewer, shown in a live agent view with timeline, task list, pause/resume/stop and notes to the next agent). The user can switch mode at any time; switching away from Multi-Agent stops the team.",
   "- Targets: web, mobile and desktop apps. Users can pick the AI provider and model, use voice input and 'improve my prompt', keep chat history and projects, add skills, store private key NAMES as project secrets, connect a backend (built-in Cloud or their own Supabase), and build via GitHub Actions.",
   "- Accounts: email/password and Google sign-in. Plans are paid in crypto on Solana; each plan has daily usage limits enforced on the server, and a plan turns on only after the transfer is verified on-chain.",
-  "- Chat history supports pinned conversations, project folders, search and a real daily AI-request allowance. Users can attach, paste or drop images into chat. The built-in AI automatically searches the web when needed and displays live search activity and real source links; no search toggle is required.",
+  "- Chat history supports pinned conversations, project folders, search and a real daily AI-request allowance. Users can attach, paste or drop images into chat. The built-in AI, OpenRouter and Gemini automatically search the web when needed and display search activity and real source links; no search toggle is required.",
   "- If asked something about the platform you do not know, say so instead of inventing it.",
 ].join("\n");
 
@@ -285,6 +292,16 @@ export const Route = createFileRoute("/api/chat")({
           return Response.json({ error: allowance.message, limit: true }, { status: 429 });
         }
 
+        const providerKeys = {
+          openrouter: process.env["OPENROUTER_API_KEY"]?.trim(),
+          groq: process.env["GROQ_API_KEY"]?.trim(),
+          gemini: process.env["GEMINI_API_KEY"]?.trim(),
+        };
+        const externalProvider =
+          parsedBody.provider !== "lovable" && providerKeys[parsedBody.provider]
+            ? parsedBody.provider
+            : null;
+        const researchEnabled = parsedBody.phase !== "questions";
         const skillsPrompt =
           parsedBody.phase === "questions"
             ? ""
@@ -299,6 +316,9 @@ export const Route = createFileRoute("/api/chat")({
             parsedBody.appPlatform,
             parsedBody.swarmRole,
           ) +
+          (externalProvider
+            ? `\n${externalProviderInstructions(externalProvider, parsedBody.mode, parsedBody.phase)}`
+            : "") +
           skillsPrompt +
           (parsedBody.secretNames.length
             ? `\nConfigured project key NAMES (never values): ${parsedBody.secretNames.join(", ")}`
@@ -401,7 +421,6 @@ export const Route = createFileRoute("/api/chat")({
               }),
             ] };
           });
-          const researchEnabled = parsedBody.phase !== "questions";
           const gatewayStream = await streamResponse({
             model: "openai/gpt-6.1-terra",
             input,

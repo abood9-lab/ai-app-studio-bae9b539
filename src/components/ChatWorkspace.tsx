@@ -14,14 +14,9 @@ import {
   Boxes,
   Moon,
   PanelRightOpen,
-  ImagePlus,
   Plus,
   Search,
-  SendHorizontal,
-  KeyRound,
   Shield,
-  Sparkles,
-  Square,
   Sun,
   User as UserIcon,
   Users,
@@ -51,8 +46,8 @@ import type {
 } from "@/lib/types";
 import { inferAppPlatform, type AppPlatform } from "@/lib/app-platforms";
 import { BrandLogo } from "@/components/BrandLogo";
-import { ModelSelector } from "@/components/ModelSelector";
-import { ModeSelector } from "@/components/ModeSelector";
+import { ChatComposer } from "@/components/chat/ChatComposer";
+import { ChatHome, type ChatProject } from "@/components/chat/ChatHome";
 import type { SwarmView, SwarmCommandLog } from "@/components/swarm/swarm-types";
 import {
   SWARM_MAX_FIX_ATTEMPTS,
@@ -66,25 +61,17 @@ import {
   type SwarmRole,
   type SwarmTask,
 } from "@/lib/multi-agent";
-import { PlatformSelector } from "@/components/PlatformSelector";
 import { ProfileModal } from "@/components/ProfileModal";
 import { SkillsModal } from "@/components/SkillsModal";
-import { VoiceInput } from "@/components/VoiceInput";
 import { WorkbenchPanel, type WorkbenchTab } from "@/components/WorkbenchPanel";
 import { AnimatePresence } from "motion/react";
 import { SwarmAgentView } from "@/components/swarm/SwarmAgentView";
 import { wantsNativeBuild } from "@/lib/native-builds";
 import { TERMINAL_EVENT } from "@/lib/terminal-queue";
-import { PlanningModal, type PlanningAnswer } from "@/components/PlanningModal";
+import type { PlanningAnswer } from "@/components/PlanningModal";
 import { ProjectSecretsModal } from "@/components/ProjectSecretsModal";
 import { ChatMessageItem } from "@/components/chat/ChatMessageItem";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   AGENT_MAX_STEPS,
   agentContinuePrompt,
@@ -96,7 +83,6 @@ import {
 } from "@/lib/agent";
 
 import { ChatHistory } from "@/components/chat/ChatHistory";
-import { ChatImages } from "@/components/chat/ChatImages";
 import { DailyUsage } from "@/components/chat/DailyUsage";
 import { chatStreamDecoder, imageError, IMAGE_LIMIT, IMAGE_TYPES, toApiMessages, type ChatAttachment, type SearchActivity, type WebSource } from "@/lib/chat-features";
 
@@ -198,8 +184,7 @@ export function ChatWorkspace({
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const uploadLock = useRef(false);
   const [provider, setProvider] = useState<ProviderId>(initialProvider);
   const [model, setModel] = useState(initialModel);
@@ -1158,6 +1143,41 @@ export function ChatWorkspace({
     [],
   );
 
+  const openHomeProject = useCallback(async (project: ChatProject) => {
+    try {
+      const { data, error } = await supabase
+        .from("project_files")
+        .select("relative_path,content")
+        .eq("project_id", project.id)
+        .order("relative_path")
+        .limit(500);
+      if (error) throw error;
+      const nextFiles: FileMap = Object.fromEntries(
+        (data ?? []).map((file) => [
+          file.relative_path,
+          {
+            path: file.relative_path,
+            content: file.content,
+            language: inferLanguage(file.relative_path),
+          },
+        ]),
+      );
+      projectIdRef.current = project.id;
+      setProjectId(project.id);
+      setProjectName(project.name);
+      setFiles(nextFiles);
+      setLive(null);
+      setAppPlatform(inferAppPlatform(nextFiles));
+      setSavedSnapshot(snapshotOf(project.name, nextFiles));
+      setWorkbenchOpen(true);
+      setTab("preview");
+      void refreshSecrets(project.id);
+      void refreshCloud(project.id);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not open project");
+    }
+  }, [refreshSecrets, refreshCloud]);
+
   useEffect(() => {
     if (initialPrompt && session?.access_token && !autoSentRef.current) {
       autoSentRef.current = true;
@@ -1312,6 +1332,58 @@ export function ChatWorkspace({
   const sidebarLink =
     "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent";
 
+  const composer = (
+    <ChatComposer
+      input={input}
+      onInputChange={setInput}
+      inputRef={promptRef}
+      attachments={attachments}
+      uploading={uploading}
+      busy={busy}
+      streaming={streaming}
+      enhancing={enhancing}
+      planning={planning}
+      agentStep={agentStep}
+      agentStatusText={agentStatusText}
+      provider={provider}
+      model={model}
+      mode={mode}
+      appPlatform={appPlatform}
+      onSend={() => void sendMessage()}
+      onStop={() => abortRef.current?.abort()}
+      onEnhance={() => void handleEnhance()}
+      onFiles={(incoming) => void addImages(incoming)}
+      onRemoveImage={removeImage}
+      onCancelPlanning={cancelPlanning}
+      onSubmitAnswers={submitAnswers}
+      onNewChat={startNewChat}
+      onOpenSkills={() => setSkillsOpen(true)}
+      onOpenSecrets={() => setSecretsModal({ open: true, requests: [] })}
+      onOpenWorkbench={() => setWorkbenchOpen(true)}
+      onProviderSelect={(nextProvider, nextModel) => {
+        setProvider(nextProvider);
+        setModel(nextModel);
+      }}
+      onModeSelect={(next) => {
+        setMode(next);
+        if (next !== "swarm") {
+          setSwarmPanel(false);
+          if (swarmRunning) {
+            swarmStopRef.current = true;
+            isPausedRef.current = false;
+            abortRef.current?.abort();
+            approveRef.current?.();
+          }
+        }
+        if (next === "design") {
+          setWorkbenchOpen(true);
+          setTab("preview");
+        }
+      }}
+      onPlatformSelect={setAppPlatform}
+    />
+  );
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground lg:gap-2 lg:p-2">
       {sidebarOpen && (
@@ -1463,240 +1535,45 @@ export function ChatWorkspace({
         </header>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="thin-scroll flex-1 overflow-y-auto px-4 py-6">
-            <div className="mx-auto max-w-3xl space-y-6">
-              {messages.length === 0 ? (
-                <div className="pt-[8vh] text-center">
-                  <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-                    <span className="size-1.5 rounded-full bg-success" /> Live code · Preview ·
-                    Cloud terminal
-                  </span>
-                  <h1 className="mt-5 text-4xl font-bold tracking-tight sm:text-5xl">
-                    What do you want to <span className="text-gradient">build?</span>
-                  </h1>
-                  <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
-                    Choose a platform and describe your app. Get downloadable source code, automated
-                    checks and fixes in Daytona. Switch to Plan to answer a few questions first.
-                  </p>
-
-                </div>
-              ) : (
-                messages.map((message) => (
-                  <ChatMessageItem
-                    key={message.id}
-                    message={message}
-                    active={
-                      streaming && message.id === lastMessageId && message.role === "assistant"
-                    }
-                    busy={busy}
-                    livePath={live?.path ?? ""}
-                    savedSecrets={secretNames}
-                    onOpenWorkbench={openWorkbench}
-                    onBuildPlan={buildPlan}
-                    onOpenSecrets={openSecrets}
-                  />
-                ))
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-          </div>
-
-          <div className="px-4 pb-4 pt-1">
-            <div className="relative mx-auto max-w-3xl">
-              {planning && (
-                <PlanningModal
-                  loading={planning.loading}
-                  questions={planning.questions}
-                  onCancel={cancelPlanning}
-                  onSubmit={submitAnswers}
-                />
-              )}
-              {agentStep > 0 && (
-                <div
-                  role="status"
-                  className="mb-2 flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-foreground"
-                >
-                  <span className="size-2 animate-pulse rounded-full bg-primary" />
-                  <span className="flex-1">
-                    Agent working — step {agentStep} of {AGENT_MAX_STEPS}
-                    {agentStatusText ? ` · ${agentStatusText}` : ""}
-                  </span>
-                  <button
-                    type="button"
-                    className="font-medium text-primary hover:underline"
-                    onClick={() => abortRef.current?.abort()}
-                  >
-                    Stop
-                  </button>
-                </div>
-              )}
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void sendMessage();
-                }}
-                onDragOver={(event) => { event.preventDefault(); if (!busy) setDragging(true); }}
-                onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
-                onDrop={(event) => { event.preventDefault(); setDragging(false); void addImages(Array.from(event.dataTransfer.files)); }}
-                className={`prompt-shell relative rounded-2xl px-2 pb-1.5 pt-2 ${planning ? "z-50" : ""}`}
-              >
-                <input ref={fileInputRef} type="file" accept={IMAGE_TYPES.join(",")} multiple className="hidden" aria-label="Attach images" onChange={(event) => { void addImages(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-                {dragging && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-sm text-primary"><ImagePlus className="mr-2 size-5" />Drop images</div>}
-                {attachments.length > 0 && <div className="px-2 pb-2"><ChatImages attachments={attachments} onRemove={uploading ? undefined : removeImage} /></div>}
-                {uploading && <div role="status" className="flex items-center gap-2 px-2 pb-2 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" />Uploading images…</div>}
-                <textarea
-                  rows={1}
-                  dir="auto"
-                  value={input}
-                  disabled={planning !== null}
-                  onChange={(event) => setInput(event.target.value)}
-                  onPaste={(event) => { const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/")); if (images.length) { event.preventDefault(); void addImages(images); } }}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      void sendMessage();
-                    }
-                  }}
-                  placeholder={
-                    mode === "plan"
-                      ? "Describe your idea — I will ask a few questions, then write a plan"
-                      : mode === "agent"
-                        ? "Give the agent a goal — it plans, builds, reviews and fixes on its own…"
-                        : mode === "design"
-                          ? "Describe the look you want — colours, fonts, layout…"
-                          : "Describe what to build or change…"
-                  }
-                  className="field-sizing-content max-h-56 min-h-9 w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
-                />
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-                    <Button variant="ghost" size="icon" className="prompt-icon shrink-0" disabled={busy || attachments.length >= IMAGE_LIMIT} title="Attach images" aria-label="Attach images" onClick={() => fileInputRef.current?.click()}><ImagePlus className="size-4" /></Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="More actions"
-                          title="More actions"
-                          className="prompt-icon"
-                        >
-                          <Plus className="size-4" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-44">
-                        <DropdownMenuItem
-                          disabled={busy}
-                          onSelect={startNewChat}
-                          className="gap-2 py-2"
-                        >
-                          <Plus className="size-4 text-muted-foreground" /> New chat
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => setSkillsOpen(true)}
-                          className="gap-2 py-2"
-                        >
-                          <BookOpen className="size-4 text-muted-foreground" /> Skills
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => setSecretsModal({ open: true, requests: [] })}
-                          className="gap-2 py-2"
-                        >
-                          <KeyRound className="size-4 text-muted-foreground" /> Project keys
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => setWorkbenchOpen(true)}
-                          className="gap-2 py-2"
-                        >
-                          <PanelRightOpen className="size-4 text-muted-foreground" /> Workbench
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <ModelSelector
-                      provider={provider}
-                      model={model}
-                      onSelect={(nextProvider, nextModel) => {
-                        setProvider(nextProvider);
-                        setModel(nextModel);
-                      }}
-                    />
-                    <ModeSelector
-                      mode={mode}
-                      onSelect={(next) => {
-                        setMode(next);
-                        if (next !== "swarm") {
-                          setSwarmPanel(false);
-                          if (swarmRunning) {
-                            swarmStopRef.current = true;
-                            isPausedRef.current = false;
-                            abortRef.current?.abort();
-                            approveRef.current?.();
-                          }
-                        }
-                        if (next === "design") {
-                          setWorkbenchOpen(true);
-                          setTab("preview");
-                        }
-                      }}
-                      disabled={busy && !swarmRunning}
-                    />
-                    <PlatformSelector
-                      platform={appPlatform}
-                      onSelect={setAppPlatform}
-                      disabled={busy}
-                    />
-                  </div>
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      disabled={enhancing || !input.trim() || busy}
-                      onClick={() => void handleEnhance()}
-                      title="Improve my prompt"
-                      aria-label="Improve my prompt"
-                      className="prompt-icon"
-                    >
-                      {enhancing ? (
-                        <Loader2 className="size-4 animate-spin text-primary" />
-                      ) : (
-                        <Sparkles className="size-4" />
-                      )}
-                    </button>
-                    <VoiceInput
-                      disabled={busy || planning !== null}
-                      onText={(spoken) =>
-                        setInput((current) =>
-                          current.trim() ? `${current.trimEnd()} ${spoken}` : spoken,
-                        )
+          {messages.length === 0 && userId ? (
+            <ChatHome
+              userId={userId}
+              composer={composer}
+              streaming={streaming}
+              onOpenProject={(project) => void openHomeProject(project)}
+              onUseTemplate={(prompt, platform) => {
+                setInput(prompt);
+                setAppPlatform(platform);
+                setMode("build");
+                promptRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                window.setTimeout(() => promptRef.current?.focus({ preventScroll: true }), 350);
+              }}
+            />
+          ) : (
+            <>
+              <div className="thin-scroll flex-1 overflow-y-auto px-4 py-6">
+                <div className="mx-auto max-w-3xl space-y-6">
+                  {messages.map((message) => (
+                    <ChatMessageItem
+                      key={message.id}
+                      message={message}
+                      active={
+                        streaming && message.id === lastMessageId && message.role === "assistant"
                       }
+                      busy={busy}
+                      livePath={live?.path ?? ""}
+                      savedSecrets={secretNames}
+                      onOpenWorkbench={openWorkbench}
+                      onBuildPlan={buildPlan}
+                      onOpenSecrets={openSecrets}
                     />
-                    {streaming ? (
-                      <button
-                        type="button"
-                        title="Stop generating"
-                        aria-label="Stop generating"
-                        onClick={() => abortRef.current?.abort()}
-                        className="prompt-icon text-foreground"
-                      >
-                        <Square className="size-3.5 fill-current" />
-                      </button>
-                    ) : (
-                      <button
-                        type="submit"
-                        aria-label="Send"
-                        title="Send"
-                        disabled={(!input.trim() && !attachments.length) || busy}
-                        className="prompt-icon enabled:text-primary"
-                      >
-                        <SendHorizontal className="size-4" />
-                      </button>
-                    )}
-                  </div>
+                  ))}
+                  <div ref={messagesEndRef} />
                 </div>
-              </form>
-            </div>
-          </div>
+              </div>
+              <div className="px-4 pb-4 pt-1">{composer}</div>
+            </>
+          )}
         </main>
       </div>
 
