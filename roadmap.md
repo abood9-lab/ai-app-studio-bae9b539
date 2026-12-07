@@ -3,7 +3,9 @@
 - [x] Project checkpoints: automatic version before each AI change, compare and one-click restore
 - [x] Mobile preview: QR code that opens the project's public page on a phone
 - [ ] Provider improvements: Gemini grounding, OpenRouter research sources and stricter external-model file protocol
-- [ ] Chat home: centered prompt, recent projects, quick-start templates and real plan usage
+- [x] Chat home: centered prompt, recent projects, quick-start templates and real plan usage
+- [ ] Current request: personalized chat greeting and precisely centered composer (chat only)
+- [ ] Current request: working multi-file React/TypeScript live preview
 - [ ] Parallel multi-agent system (agents work at the same time, supervisor merges and checks conflicts)
 - [ ] AI testing agent (opens the app, clicks, fills forms, finds and fixes errors)
 - [ ] AI code review after every build

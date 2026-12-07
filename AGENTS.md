@@ -51,3 +51,7 @@ use the editor.
 ## Checkpoints
 - Project versions live in `project_checkpoints` (owner-only RLS), written via `src/lib/checkpoints.functions.ts`; one is saved automatically before each AI turn and before every restore, capped by `MAX_CHECKPOINTS`. Why: any change can be undone without losing the current state.
 - The phone QR (`MobilePreview`) points at the public `/project/$projectId` page. Why: the in-browser preview is not reachable from another device.
+
+## Live preview and provider streams
+- Compile browser-compatible workspace modules with the lazy browser-only WASM bundler; execute generated code only inside an opaque-origin sandboxed iframe. Why: multi-file JSX/TSX needs compilation without exposing the host session to generated code.
+- Adapt external-provider SSE into the shared chat text/research event protocol and preserve workspace context for every provider. Why: tools, citations and file edits must reach the same UI regardless of the selected model.

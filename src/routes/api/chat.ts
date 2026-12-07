@@ -10,6 +10,7 @@ import {
   readOpenRouterChunk,
 } from "@/lib/provider-research";
 import { z } from "zod";
+import { providerStreamResponse } from "@/lib/provider-stream";
 import { designSystemPrompt } from "@/lib/design-policy";
 import { AGENT_MAX_STEPS, agentSystemPrompt } from "@/lib/agent";
 import { swarmRolePrompt, type SwarmRole } from "@/lib/multi-agent";
@@ -129,7 +130,7 @@ function buildSystemPrompt(
     'Wrap every file you create or edit inside one <boltArtifact id="app" title="App Title"> block, one <boltAction type="file" filePath="relative/path.ext">...</boltAction> per file.',
     platformSystemPrompt(appPlatform),
     "You can write ANY language or stack the request needs: TypeScript/TSX, React, Vue, Svelte, Node/Express, Python (Flask, FastAPI, Django, scripts), Go, Rust, Java, Kotlin, C, C++, C#, PHP, Ruby, Dart, SQL, Bash, YAML, Dockerfile, Markdown, and config files such as package.json, requirements.txt, go.mod, Cargo.toml. Use a realistic folder structure (src/, server/, tests/).",
-    'The live preview renders plain index.html + CSS + browser JS only. For a visual web app with no build step, ship index.html linking styles.css (<link rel="stylesheet" href="styles.css">) and app.js (<script src="app.js"></script>). For any other stack, still include a small index.html that previews or documents the project when useful.',
+    'The live preview supports HTML/CSS/JavaScript and multi-file React/JSX/TypeScript/TSX with browser-compatible npm packages. For React use index.html with a root element and a module entry such as src/main.tsx, plus package.json with dependencies. Use relative or @/src aliases. Backend languages and Node-only packages require the connected Daytona sandbox; never claim these run inside the browser. Do not replace a requested React app with a static HTML mockup.',
     'AUTONOMOUS DAYTONA SANDBOX: You have a live Daytona Linux sandbox (Node, npm, Python, pip, git, and other tools; files are automatically synced to /home/daytona/workspace). Whenever you need to install packages, build, typecheck, run tests, or verify your code, emit <agentCommand>command</agentCommand> (or <boltAction type="shell">command</boltAction> AFTER the files). Commands run automatically in Daytona and their stdout/stderr + exit code are returned to you on the next step. If any command fails, diagnose the error, fix the code, and re-run until it passes. When you finish, the Daytona sandbox shuts down automatically. Keep each command non-interactive (use -y flags) and finishing within 50 seconds.',
     "If the conversation contains an approved plan, implement it faithfully. Write one or two short sentences before the artifact and a short summary after it; never paste file contents outside the artifact.",
     'When private API credentials are required, emit <secretRequest>{"secrets":[{"name":"SERVICE_API_KEY","reason":"Explain what service needs this key in the user\'s language"}]}</secretRequest>. Ask ONLY for names not already configured. Never ask the user to paste values in chat. Never embed keys, .env files, or private credentials in generated code. Secrets are available ONLY as server-side environment variables in Daytona commands, NEVER in the browser preview. For a private API, explain that a server-side integration is required; do not pretend a browser-only app can securely use the key.',
@@ -196,6 +197,7 @@ async function streamOpenAICompatible(
   model: string,
   messages: Array<{ role: "system" | "user" | "assistant"; content: string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> }>,
   extraHeaders?: Record<string, string>,
+  research = false,
 ): Promise<Response> {
   const upstream = await fetch(endpoint, {
     method: "POST",
@@ -204,7 +206,7 @@ async function streamOpenAICompatible(
       Authorization: `Bearer ${apiKey}`,
       ...extraHeaders,
     },
-    body: JSON.stringify({ model, messages, stream: true }),
+    body: JSON.stringify({ model, messages, stream: true, ...(research ? { tools: openRouterResearchTools(true) } : {}) }),
   });
 
   if (!upstream.ok || !upstream.body) {
@@ -212,45 +214,7 @@ async function streamOpenAICompatible(
     return Response.json({ error: errText.slice(0, 300) }, { status: upstream.status || 502 });
   }
 
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream({
-    async start(controller) {
-      let buffer = "";
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const payload = trimmed.slice(5).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const parsed = JSON.parse(payload) as {
-                choices?: Array<{ delta?: { content?: string } }>;
-              };
-              const delta = parsed.choices?.[0]?.delta?.content;
-              if (delta) controller.enqueue(encoder.encode(delta));
-            } catch {
-              // ignore malformed SSE fragment
-            }
-          }
-        }
-      } finally {
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(stream, {
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-  });
+  return providerStreamResponse(upstream, readOpenRouterChunk, research);
 }
 
 export const Route = createFileRoute("/api/chat")({
@@ -355,6 +319,7 @@ export const Route = createFileRoute("/api/chat")({
               parsedBody.model || "openrouter/free",
               multimodalMessages,
               { "X-Title": "Whiterchat" },
+              researchEnabled,
             );
           }
         }
@@ -376,15 +341,16 @@ export const Route = createFileRoute("/api/chat")({
           if (key) {
             const geminiModel = parsedBody.model || "gemini-2.5-flash";
             const res = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(key)}`,
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:streamGenerateContent?alt=sse`,
               {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "x-goog-api-key": key },
                 body: JSON.stringify({
                   systemInstruction: { parts: [{ text: systemPrompt }] },
-                  contents: parsedBody.messages.map((m) => ({
+                  ...(researchEnabled ? { tools: geminiResearchTools(true) } : {}),
+                  contents: fullMessages.filter((m) => m.role !== "system").map((m) => ({
                     role: m.role === "assistant" ? "model" : "user",
-                    parts: [{ text: m.content }, ...(m.attachments ?? []).flatMap((image) => {
+                    parts: [{ text: m.content }, ...(parsedBody.messages.find((original) => original === m)?.attachments ?? []).flatMap((image) => {
                       const url = imageUrls.get(image.path);
                       return url ? [{ fileData: { mimeType: image.path.endsWith(".jpg") ? "image/jpeg" : image.path.endsWith(".gif") ? "image/gif" : image.path.endsWith(".webp") ? "image/webp" : "image/png", fileUri: url } }] : [];
                     })],
@@ -398,14 +364,7 @@ export const Route = createFileRoute("/api/chat")({
                 { status: res.status },
               );
             }
-            const data = (await res.json()) as {
-              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-            };
-            const text =
-              data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-            return new Response(text, {
-              headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-            });
+            return providerStreamResponse(res, readGeminiChunk, researchEnabled);
           }
         }
 

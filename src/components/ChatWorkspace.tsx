@@ -1538,6 +1538,7 @@ export function ChatWorkspace({
           {messages.length === 0 && userId ? (
             <ChatHome
               userId={userId}
+              userName={profile?.display_name?.trim() || user?.email?.split("@")[0] || "Hey"}
               composer={composer}
               streaming={streaming}
               onOpenProject={(project) => void openHomeProject(project)}

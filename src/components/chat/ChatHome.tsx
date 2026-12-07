@@ -78,12 +78,14 @@ const TEMPLATES: Array<{
 
 export function ChatHome({
   userId,
+  userName,
   composer,
   streaming,
   onOpenProject,
   onUseTemplate,
 }: {
   userId: string;
+  userName: string;
   composer: ReactNode;
   streaming: boolean;
   onOpenProject: (project: ChatProject) => void;
@@ -116,27 +118,18 @@ export function ChatHome({
 
   return (
     <div className="thin-scroll flex-1 overflow-y-auto">
-      <section className="app-backdrop relative flex min-h-[calc(100dvh-4.5rem)] items-center justify-center overflow-hidden px-4 py-12 sm:px-6">
-        <div aria-hidden className="hero-aurora pointer-events-none absolute inset-0" />
-        <div className="reveal-up relative mx-auto flex w-full max-w-4xl flex-col items-center text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-3.5 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-success" />
-            </span>
-            Your AI product studio is ready
-          </span>
-          <h1 className="mt-6 max-w-3xl text-4xl font-bold leading-[1.05] tracking-tighter sm:text-6xl">
-            Turn your next idea into <span className="text-gradient">something real.</span>
+      <section className="relative grid min-h-[calc(100dvh-3.5rem)] grid-rows-[1fr_auto_1fr] px-4 sm:px-6 lg:min-h-[calc(100dvh-4.5rem)]">
+        <div className="flex items-end justify-center pb-7 pt-8">
+          <h1 dir="auto" className="max-w-3xl text-center text-2xl font-semibold leading-snug tracking-normal sm:text-3xl">
+            {userName}, what are we working on today?
           </h1>
-          <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Describe what you want. Whiterchat plans, writes, checks and previews your app in one focused workspace.
-          </p>
-          <div className="mt-9 w-full text-start">{composer}</div>
-          <button type="button" onClick={scrollToProjects} className="group mt-8 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+        </div>
+        <div className="mx-auto w-full max-w-4xl text-start">{composer}</div>
+        <div className="flex items-end justify-center pb-6 pt-8">
+          <Button variant="ghost" size="sm" onClick={scrollToProjects} className="group gap-2 text-xs font-medium text-muted-foreground">
             Continue where you left off
             <ArrowDown className="size-3.5 transition-transform group-hover:translate-y-0.5" />
-          </button>
+          </Button>
         </div>
       </section>
 

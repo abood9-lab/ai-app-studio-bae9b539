@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { DesignTools } from "@/components/workbench/DesignTools";
 import { DESIGN_SCRIPT, describeDesignChange, type DesignChange, type DesignPick } from "@/lib/design-mode";
 import { buildPreviewHtml, listPreviewPages } from "@/lib/artifact-parser";
+import { previewEntry } from "@/lib/preview-project";
 import { answerCloudCall, type CloudConnection } from "@/lib/cloud-bridge";
 import type { WorkspaceFile } from "@/lib/types";
 
@@ -94,10 +95,32 @@ export function PreviewFrame({
 
   // Debounce so typing in the editor does not reload the page on every keystroke.
   const [html, setHtml] = useState(liveHtml);
+  const [compiling, setCompiling] = useState(false);
+  const [compileError, setCompileError] = useState("");
   useEffect(() => {
-    const timer = setTimeout(() => setHtml(liveHtml), 300);
-    return () => clearTimeout(timer);
-  }, [liveHtml]);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!previewEntry(files, activePage)) {
+        setHtml(liveHtml);
+        setCompiling(false);
+        setCompileError("");
+        return;
+      }
+      setCompiling(true);
+      setCompileError("");
+      void import("@/lib/preview-bundler").then(({ bundlePreview }) => bundlePreview(files, activePage,
+        (supabaseConfig ? `<script>window.CODZER_SUPABASE=${supabaseConfig.replace(/</g, "\\u003c")}</script>` : "") + DESIGN_SCRIPT,
+      )).then((compiled) => { if (!cancelled) setHtml(compiled); })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          const message = error instanceof Error ? error.message : "Preview compilation failed";
+          setCompileError(message);
+          setLogs((previous) => [...previous.slice(-199), { level: "error", text: message }]);
+          setConsoleOpen(true);
+        }).finally(() => { if (!cancelled) setCompiling(false); });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [liveHtml, files, activePage, supabaseConfig, reloadKey]);
 
   useEffect(() => {
     postToFrame({ designMode });
@@ -410,7 +433,13 @@ export function PreviewFrame({
             {iframe}
           </div>
         )}
-        {hasFiles && building && (
+        {compileError && (
+          <div role="alert" className="absolute inset-x-5 top-5 z-10 flex items-center gap-3 rounded-md border border-destructive/40 bg-background p-3 text-sm text-foreground">
+            <span className="min-w-0 flex-1">Preview could not compile. Your files are preserved; check the console.</span>
+            {onFixErrors && <Button size="sm" disabled={building} onClick={() => onFixErrors(compileError)}>Fix with AI</Button>}
+          </div>
+        )}
+        {hasFiles && (building || compiling) && !compileError && (
           <div className="pointer-events-none absolute right-5 top-5 z-10 inline-flex items-center gap-2 rounded-full border border-border bg-background/85 px-3 py-1.5 text-xs font-medium text-foreground shadow-elevated backdrop-blur">
             <Loader2 className="size-3.5 animate-spin text-primary" /> Updating preview
           </div>
