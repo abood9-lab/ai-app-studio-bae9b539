@@ -181,7 +181,7 @@ export function ChatComposer({
               {enhancing ? <Loader2 className="size-4 animate-spin text-primary" /> : <Sparkles className="size-4" />}
             </button>
             <VoiceInput disabled={busy || planning !== null} onText={(spoken) => onInputChange((current) => current.trim() ? `${current.trimEnd()} ${spoken}` : spoken)} />
-            {streaming ? (
+            {streaming || agentStep > 0 ? (
               <button type="button" title="Stop generating" aria-label="Stop generating" onClick={onStop} className="prompt-icon text-foreground"><Square className="size-3.5 fill-current" /></button>
             ) : (
               <button type="submit" aria-label="Send" title="Send" disabled={(!input.trim() && !attachments.length) || busy} className="prompt-icon enabled:text-primary"><SendHorizontal className="size-4" /></button>

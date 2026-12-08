@@ -433,6 +433,8 @@ export function WorkbenchPanel(props: WorkbenchPanelProps) {
           files={files}
           building={streaming}
           cloud={props.previewCloud}
+          projectId={persisted ? projectId : ""}
+          ensureProject={props.ensureProject}
           designMode={props.designMode}
           onDesignModeChange={props.onDesignModeChange}
           {...(props.onFixErrors ? { onFixErrors: props.onFixErrors } : {})}

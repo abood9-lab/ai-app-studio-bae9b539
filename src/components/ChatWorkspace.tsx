@@ -35,6 +35,7 @@ import {
 } from "@/lib/workspace-protocol";
 import { conversationMarkdown, downloadFile } from "@/lib/workspace-tools";
 import { manageProjectSecrets, sandboxAction } from "@/lib/workspace.functions";
+import { runSandboxCommand } from "@/lib/sandbox-run";
 import { cloudAdmin, type CloudAction } from "@/lib/cloud.functions";
 import { extractCloudSchema, type CloudStatus } from "@/lib/cloud-core";
 import type {
@@ -210,6 +211,12 @@ export function ChatWorkspace({
   const [secretRequests, setSecretRequests] = useState<SecretRequest[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
+  /** Set when the user presses stop, so a command still running in Daytona is abandoned too. */
+  const agentStopRef = useRef(false);
+  const stopGeneration = () => {
+    agentStopRef.current = true;
+    abortRef.current?.abort();
+  };
   const [swarmView, setSwarmView] = useState<SwarmView | null>(null);
   const [swarmAutopilot, setSwarmAutopilot] = useState(true);
   const swarmAutopilotRef = useRef(true);
@@ -260,7 +267,7 @@ export function ChatWorkspace({
         : null,
     [projectId, cloud, cloudVersion],
   );
-  const busy = streaming || planning !== null || uploading;
+  const busy = streaming || planning !== null || uploading || agentStep > 0;
 
   useEffect(() => {
     setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
@@ -752,6 +759,24 @@ export function ChatWorkspace({
     [saveProject],
   );
 
+  /** Runs one command in Daytona and follows it until it finishes, even when it takes minutes. */
+  const runInSandbox = useCallback(
+    async (
+      command: string,
+      cwd: string | undefined,
+      options: { cancelled: () => boolean; onProgress?: (seconds: number) => void },
+    ) => {
+      const projectId = await sandboxProject();
+      return runSandboxCommand(
+        (input) => sandboxAction({ data: { projectId, ...input } }),
+        command,
+        cwd,
+        options,
+      );
+    },
+    [sandboxProject],
+  );
+
   /** Autonomous Daytona runner: works in any code mode (build, design, agent), executes commands in Daytona, fixes errors, and shuts down the sandbox when finished. */
   const runAgent = useCallback(
     async (currentId: string, turnHistory: ChatMessage[], activeMode: ExecutionMode = "agent") => {
@@ -764,14 +789,15 @@ export function ChatWorkspace({
         setAgentStatusText("Starting Daytona sandbox…");
         let res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "connect" } });
         sandboxStarted = true;
-        for (let attempt = 0; attempt < 25 && res.state !== "started"; attempt++) {
-          if (abortRef.current?.signal.aborted) return false;
+        for (let attempt = 0; attempt < 60 && res.state !== "started"; attempt++) {
+          if (abortRef.current?.signal.aborted || agentStopRef.current) return false;
           await new Promise((resolve) => setTimeout(resolve, 2000));
           res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "status" } });
         }
         return res.state === "started";
       };
 
+      agentStopRef.current = false;
       try {
         for (let step = 1; step <= AGENT_MAX_STEPS; step++) {
           setAgentStep(step);
@@ -798,20 +824,17 @@ export function ChatWorkspace({
                 setAgentStatusText("Syncing files to Daytona…");
                 await sandboxAction({ data: { projectId: await sandboxProject(), action: "sync" } });
                 for (const command of commands) {
-                  if (abortRef.current?.signal.aborted) break;
-                  setAgentStatusText(`Running in Daytona: ${command.slice(0, 60)}`);
-                  const execRes = await sandboxAction({
-                    data: {
-                      projectId: await sandboxProject(),
-                      action: "execute",
-                      command,
-                      ...(sandboxCwd ? { cwd: sandboxCwd } : {}),
-                    },
+                  if (abortRef.current?.signal.aborted || agentStopRef.current) break;
+                  const label = command.slice(0, 60);
+                  setAgentStatusText(`Running in Daytona: ${label}`);
+                  const execRes = await runInSandbox(command, sandboxCwd, {
+                    cancelled: () => Boolean(abortRef.current?.signal.aborted) || agentStopRef.current,
+                    onProgress: (seconds) =>
+                      setAgentStatusText(`Running in Daytona (${seconds}s): ${label}`),
                   });
                   sandboxCwd = execRes.cwd;
-                  const exitCode = execRes.exitCode ?? 0;
-                  if (exitCode !== 0) hadErrors = true;
-                  commandResults.push({ command, exitCode, output: execRes.output });
+                  if (execRes.exitCode !== 0) hadErrors = true;
+                  commandResults.push({ command, exitCode: execRes.exitCode, output: execRes.output });
                 }
               }
             } catch (sandboxError) {
@@ -826,9 +849,9 @@ export function ChatWorkspace({
               });
             }
 
-            if (abortRef.current?.signal.aborted) break;
-            if (!hadErrors && wantsDone) break;
+            if (abortRef.current?.signal.aborted || agentStopRef.current) break;
 
+            // The results always go back to the AI, so it reports what happened instead of ending silently.
             history = [
               ...result.history,
               {
@@ -861,7 +884,7 @@ export function ChatWorkspace({
         setAgentStep(0);
       }
     },
-    [generate, sandboxProject],
+    [generate, sandboxProject, runInSandbox],
   );
 
   /** Multi-agent loop: architect plans, coder writes, devops verifies in Daytona, reviewer diagnoses failures. */
@@ -936,7 +959,7 @@ export function ChatWorkspace({
         patch({ daytona: "starting", status: "Starting Daytona sandbox…" });
         let res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "connect" } });
         sandboxStarted = true;
-        for (let i = 0; i < 25 && res.state !== "started"; i++) {
+        for (let i = 0; i < 60 && res.state !== "started"; i++) {
           if (stopped()) return false;
           await new Promise((resolve) => setTimeout(resolve, 2000));
           res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "status" } });
@@ -960,17 +983,14 @@ export function ChatWorkspace({
           await sandboxAction({ data: { projectId: await sandboxProject(), action: "sync" } });
           for (const command of commands) {
             if (stopped()) break;
-            patch({ status: `Running: ${command.slice(0, 60)}` });
-            const res = await sandboxAction({
-              data: {
-                projectId: await sandboxProject(),
-                action: "execute",
-                command,
-                ...(sandboxCwd ? { cwd: sandboxCwd } : {}),
-              },
+            const label = command.slice(0, 60);
+            patch({ status: `Running: ${label}` });
+            const res = await runInSandbox(command, sandboxCwd, {
+              cancelled: stopped,
+              onProgress: (seconds) => patch({ status: `Running (${seconds}s): ${label}` }),
             });
             sandboxCwd = res.cwd;
-            const log = { command, exitCode: res.exitCode ?? 0, output: res.output };
+            const log = { command, exitCode: res.exitCode, output: res.output };
             logs.push(log);
             patch((view) => ({ logs: [...view.logs, log].slice(-30) }));
           }
@@ -1063,14 +1083,14 @@ export function ChatWorkspace({
         patch({ paused: false, awaitingApproval: false });
       }
     },
-    [generate, sandboxProject],
+    [generate, sandboxProject, runInSandbox],
   );
 
   const sendMessage = useCallback(
     async (textOverride?: string, modeOverride?: ExecutionMode) => {
       const chosen = textOverride === undefined ? attachments : [];
       const text = (textOverride ?? input).trim() || (chosen.length ? "Please inspect the attached images." : "");
-      if (!text || streaming || uploading || planning || !session?.access_token) return;
+      if (!text || streaming || uploading || planning || agentStep > 0 || !session?.access_token) return;
       const turnMode = modeOverride ?? mode;
       const currentId = ensureChatId();
       const turnHistory: ChatMessage[] = [
@@ -1098,6 +1118,7 @@ export function ChatWorkspace({
       persistChat,
       streaming,
       planning,
+      agentStep,
       session,
       mode,
       messages,
@@ -1127,7 +1148,7 @@ export function ChatWorkspace({
   };
 
   const cancelPlanning = useCallback(() => {
-    abortRef.current?.abort();
+    stopGeneration();
     setPlanning((current) => {
       if (current) {
         setMessages(current.history.slice(0, -1));
@@ -1355,7 +1376,7 @@ export function ChatWorkspace({
       mode={mode}
       appPlatform={appPlatform}
       onSend={() => void sendMessage()}
-      onStop={() => abortRef.current?.abort()}
+      onStop={() => stopGeneration()}
       onEnhance={() => void handleEnhance()}
       onFiles={(incoming) => void addImages(incoming)}
       onRemoveImage={removeImage}
@@ -1376,7 +1397,7 @@ export function ChatWorkspace({
           if (swarmRunning) {
             swarmStopRef.current = true;
             isPausedRef.current = false;
-            abortRef.current?.abort();
+            stopGeneration();
             approveRef.current?.();
           }
         }
@@ -1606,7 +1627,7 @@ export function ChatWorkspace({
                 onStop={() => {
                   swarmStopRef.current = true;
                   isPausedRef.current = false;
-                  abortRef.current?.abort();
+                  stopGeneration();
                   approveRef.current?.();
                 }}
                 onApprove={() => approveRef.current?.()}

@@ -14,6 +14,7 @@ import {
   Loader2,
   Paintbrush,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DesignTools } from "@/components/workbench/DesignTools";
 import { DESIGN_SCRIPT, describeDesignChange, type DesignChange, type DesignPick } from "@/lib/design-mode";
@@ -45,6 +46,8 @@ export function PreviewFrame({
   files,
   building,
   cloud,
+  projectId,
+  ensureProject,
   onFixErrors,
   onDesignEdit,
   designMode,
@@ -53,6 +56,10 @@ export function PreviewFrame({
   files: Record<string, WorkspaceFile>;
   building: boolean;
   cloud: PreviewCloud | null;
+  /** The saved project id, or "" while the project has never been saved. */
+  projectId: string;
+  /** Saves the project if needed and returns its id, so the preview link shows the latest files. */
+  ensureProject: () => Promise<string>;
   /** Sends the preview's runtime errors to the AI so it can repair the app. */
   onFixErrors?: (report: string) => void;
   /** Sends a visual edit made in design mode to the AI to save into the code. */
@@ -209,22 +216,35 @@ export function PreviewFrame({
     return () => document.removeEventListener("keydown", onKey);
   }, [fullscreen]);
 
-  // The new tab hosts the app inside a sandboxed frame so generated code never runs with this site's origin.
+  /** The app's real, shareable address: the full-page preview route for the saved project. */
+  const previewPath = (id: string) =>
+    `/preview/${id}${activePage && activePage !== pages[0] ? `?page=${encodeURIComponent(activePage)}` : ""}`;
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+
   const openInNewTab = () => {
-    const tab = window.open("", "_blank");
-    if (!tab) return;
-    tab.document.title = `${activePage || "Preview"} — Whiterchat`;
-    tab.document.body.style.margin = "0";
-    const frame = tab.document.createElement("iframe");
-    frame.setAttribute("sandbox", SANDBOX);
-    frame.style.cssText = "border:0;width:100vw;height:100vh;display:block";
-    frame.srcdoc = html;
-    tab.document.body.appendChild(frame);
-    tab.addEventListener("message", (event: MessageEvent) => {
-      const data: unknown = event.data;
-      if (event.source !== frame.contentWindow || !data || typeof data !== "object") return;
-      if ("cloud" in data) void answerCloudCall(event.source as Window, cloudRef.current, data.cloud);
-    });
+    // Opened during the click so the browser allows it; the address is set once the project is saved.
+    const tab = window.open(projectId ? previewPath(projectId) : "about:blank", "_blank");
+    void ensureProject()
+      .then((id) => {
+        const url = previewPath(id);
+        if (!tab) window.location.assign(url);
+        else if (!projectId) tab.location.replace(url);
+        else tab.location.reload();
+      })
+      .catch((error: unknown) => {
+        if (!projectId) tab?.close();
+        toast.error(error instanceof Error ? error.message : "Could not save the project");
+      });
+  };
+
+  const copyLink = () => {
+    void ensureProject()
+      .then((id) => navigator.clipboard.writeText(`${window.location.origin}${previewPath(id)}`))
+      .then(() => toast.success("Preview link copied"))
+      .catch((error: unknown) =>
+        toast.error(error instanceof Error ? error.message : "Could not copy the link"),
+      );
   };
 
   const hasFiles = Object.keys(files).length > 0;
@@ -282,7 +302,9 @@ export function PreviewFrame({
         </button>
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-background/80 px-3.5 shadow-inner text-xs text-muted-foreground">
           <Lock className="size-3 shrink-0 text-success" />
-          <span className="hidden shrink-0 sm:inline">preview</span>
+          <span className="hidden shrink-0 truncate sm:inline" title={projectId ? `${origin}/preview/${projectId}` : "Saved when you open or copy the link"}>
+            {projectId ? `${origin.replace(/^https?:\/\//, "")}/preview/${projectId.slice(0, 8)}…` : "preview"}
+          </span>
           <span className="hidden sm:inline">/</span>
           {pages.length > 1 ? (
             <select
@@ -360,6 +382,17 @@ export function PreviewFrame({
         <button
           type="button"
           className={toolButton()}
+          title="Copy preview link"
+          aria-label="Copy preview link"
+          disabled={!hasFiles}
+          onClick={copyLink}
+        >
+          <Link2 className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          className={toolButton()}
+          disabled={!hasFiles}
           title="Open in new tab"
           aria-label="Open in new tab"
           onClick={openInNewTab}

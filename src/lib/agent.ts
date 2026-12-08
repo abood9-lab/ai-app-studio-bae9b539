@@ -46,7 +46,7 @@ export function formatCommandResultsPrompt(
   });
   const instruction = hadErrors
     ? "One or more commands failed in the Daytona sandbox. Diagnose the error output above, fix the affected files, and re-run the failing command to verify the fix before finishing."
-    : "All Daytona sandbox commands succeeded. Review the output, complete any remaining checklist tasks, or emit <agentStatus>done</agentStatus> so the sandbox shuts down automatically.";
+    : "All Daytona sandbox commands succeeded. Tell the user briefly what ran and the result, then complete any remaining checklist tasks, or emit <agentStatus>done</agentStatus> so the sandbox shuts down automatically. Do not repeat commands that already passed.";
   return `Agent step ${step} — Daytona sandbox execution results:\n\n${blocks.join("\n\n---\n\n")}\n\n${instruction}`;
 }
 

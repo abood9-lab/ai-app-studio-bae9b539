@@ -131,7 +131,25 @@ const toBase64 = (value: string) => {
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 const CWD_MARKER = "__WHITERCHAT_CWD__";
 
-/** Runs one command in the sandbox and reports the directory it ended in, so `cd` persists between commands. */
+async function execScript(base: URL, script: string, envs: Record<string, string>) {
+  const raw = await toolboxPost(
+    base,
+    "/process/execute",
+    JSON.stringify({
+      command: `sh -c "echo ${toBase64(script)} | base64 -d | sh"`,
+      envs,
+      timeout: 50,
+    }),
+    "application/json",
+  );
+  if (!raw || typeof raw !== "object" || !("result" in raw) || typeof raw.result !== "string") {
+    throw new Error("Daytona returned an unexpected command result");
+  }
+  const exitCode = "exitCode" in raw && typeof raw.exitCode === "number" ? raw.exitCode : 0;
+  return { result: raw.result, exitCode };
+}
+
+/** Runs one short command in the sandbox and reports the directory it ended in, so `cd` persists between commands. */
 export async function runCommand(
   id: string,
   command: string,
@@ -147,24 +165,71 @@ export async function runCommand(
     `printf '\\n${CWD_MARKER}%s\\n' "$PWD"`,
     `exit $__wc_status`,
   ].join("\n");
-  const raw = await toolboxPost(
-    base,
-    "/process/execute",
-    JSON.stringify({
-      command: `sh -c "echo ${toBase64(script)} | base64 -d | sh"`,
-      envs,
-      timeout: 50,
-    }),
-    "application/json",
-  );
-  if (!raw || typeof raw !== "object" || !("result" in raw) || typeof raw.result !== "string") {
-    throw new Error("Daytona returned an unexpected command result");
-  }
-  const exitCode = "exitCode" in raw && typeof raw.exitCode === "number" ? raw.exitCode : 0;
+  const raw = await execScript(base, script, envs);
   const markerAt = raw.result.lastIndexOf(`\n${CWD_MARKER}`);
   const output = markerAt >= 0 ? raw.result.slice(0, markerAt) : raw.result;
   const nextCwd = markerAt >= 0 ? raw.result.slice(markerAt + CWD_MARKER.length + 1).trim() : cwd;
-  return { output, exitCode, cwd: nextCwd || WORKSPACE_DIR };
+  return { output, exitCode: raw.exitCode, cwd: nextCwd || WORKSPACE_DIR };
+}
+
+const JOB_DIR = "/tmp/whiterchat-jobs";
+const JOB_DONE_MARKER = "__WHITERCHAT_JOB_DONE__";
+export const isJobId = (value: string) => /^[a-z0-9]{8,40}$/.test(value);
+
+/** Starts a command detached from the request, so installs and builds can outlive one HTTP call. */
+export async function startCommand(
+  id: string,
+  jobId: string,
+  command: string,
+  cwd: string,
+  envs: Record<string, string>,
+) {
+  if (!isJobId(jobId)) throw new Error("Invalid command id");
+  const base = await toolboxBase(id);
+  const file = `${JOB_DIR}/${jobId}`;
+  const job = [
+    `mkdir -p ${shellQuote(WORKSPACE_DIR)}`,
+    `cd ${shellQuote(cwd || WORKSPACE_DIR)} 2>/dev/null || cd ${shellQuote(WORKSPACE_DIR)}`,
+    command,
+    `__wc_status=$?`,
+    `printf '%s' "$PWD" > ${file}.cwd`,
+    `printf '%s' "$__wc_status" > ${file}.exit`,
+  ].join("\n");
+  const script = [
+    `mkdir -p ${JOB_DIR}`,
+    `echo ${toBase64(job)} | base64 -d > ${file}.sh`,
+    `(setsid nohup sh ${file}.sh > ${file}.log 2>&1 < /dev/null &)`,
+  ].join("\n");
+  const started = await execScript(base, script, envs);
+  if (started.exitCode !== 0) throw new Error("Daytona could not start this command");
+}
+
+/** Waits up to `waitSeconds` for a started command and returns its output so far. */
+export async function pollCommand(id: string, jobId: string, cwd: string, waitSeconds = 20) {
+  if (!isJobId(jobId)) throw new Error("Invalid command id");
+  const base = await toolboxBase(id);
+  const file = `${JOB_DIR}/${jobId}`;
+  const script = [
+    `[ -f ${file}.sh ] || { echo "Command not found in sandbox"; printf '\\n${JOB_DONE_MARKER}1|\\n'; exit 0; }`,
+    `i=0`,
+    `while [ ! -f ${file}.exit ] && [ $i -lt ${Math.max(0, Math.min(40, Math.floor(waitSeconds)))} ]; do sleep 1; i=$((i+1)); done`,
+    `tail -c 100000 ${file}.log 2>/dev/null`,
+    `if [ -f ${file}.exit ]; then printf '\\n${JOB_DONE_MARKER}%s|%s\\n' "$(cat ${file}.exit)" "$(cat ${file}.cwd 2>/dev/null)"; fi`,
+  ].join("\n");
+  const raw = await execScript(base, script, {});
+  const markerAt = raw.result.lastIndexOf(`\n${JOB_DONE_MARKER}`);
+  if (markerAt < 0) return { done: false, output: raw.result, exitCode: null, cwd };
+  const [code = "1", nextCwd = ""] = raw.result
+    .slice(markerAt + JOB_DONE_MARKER.length + 1)
+    .trim()
+    .split("|");
+  const exitCode = Number.parseInt(code, 10);
+  return {
+    done: true,
+    output: raw.result.slice(0, markerAt),
+    exitCode: Number.isNaN(exitCode) ? 1 : exitCode,
+    cwd: nextCwd || cwd || WORKSPACE_DIR,
+  };
 }
 
 export async function uploadFiles(id: string, files: Array<{ path: string; content: string }>) {
