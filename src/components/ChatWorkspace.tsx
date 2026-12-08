@@ -746,6 +746,12 @@ export function ChatWorkspace({
     [callChat, generate],
   );
 
+  /** The saved project a sandbox belongs to; the chat id is not a project id. */
+  const sandboxProject = useCallback(
+    async () => projectIdRef.current || saveProject({ silent: true }),
+    [saveProject],
+  );
+
   /** Autonomous Daytona runner: works in any code mode (build, design, agent), executes commands in Daytona, fixes errors, and shuts down the sandbox when finished. */
   const runAgent = useCallback(
     async (currentId: string, turnHistory: ChatMessage[], activeMode: ExecutionMode = "agent") => {
@@ -756,12 +762,12 @@ export function ChatWorkspace({
       const ensureDaytonaReady = async (): Promise<boolean> => {
         if (sandboxStarted) return true;
         setAgentStatusText("Starting Daytona sandbox…");
-        let res = await sandboxAction({ data: { projectId: currentId, action: "connect" } });
+        let res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "connect" } });
         sandboxStarted = true;
         for (let attempt = 0; attempt < 25 && res.state !== "started"; attempt++) {
           if (abortRef.current?.signal.aborted) return false;
           await new Promise((resolve) => setTimeout(resolve, 2000));
-          res = await sandboxAction({ data: { projectId: currentId, action: "status" } });
+          res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "status" } });
         }
         return res.state === "started";
       };
@@ -790,13 +796,13 @@ export function ChatWorkspace({
                 hadErrors = true;
               } else {
                 setAgentStatusText("Syncing files to Daytona…");
-                await sandboxAction({ data: { projectId: currentId, action: "sync" } });
+                await sandboxAction({ data: { projectId: await sandboxProject(), action: "sync" } });
                 for (const command of commands) {
                   if (abortRef.current?.signal.aborted) break;
                   setAgentStatusText(`Running in Daytona: ${command.slice(0, 60)}`);
                   const execRes = await sandboxAction({
                     data: {
-                      projectId: currentId,
+                      projectId: await sandboxProject(),
                       action: "execute",
                       command,
                       ...(sandboxCwd ? { cwd: sandboxCwd } : {}),
@@ -846,7 +852,7 @@ export function ChatWorkspace({
         if (sandboxStarted) {
           setAgentStatusText("Stopping Daytona sandbox…");
           try {
-            await sandboxAction({ data: { projectId: currentId, action: "stop" } });
+            await sandboxAction({ data: { projectId: await sandboxProject(), action: "stop" } });
           } catch {
             // Best-effort auto-shutdown
           }
@@ -855,7 +861,7 @@ export function ChatWorkspace({
         setAgentStep(0);
       }
     },
-    [generate],
+    [generate, sandboxProject],
   );
 
   /** Multi-agent loop: architect plans, coder writes, devops verifies in Daytona, reviewer diagnoses failures. */
@@ -928,12 +934,12 @@ export function ChatWorkspace({
       const ensureDaytona = async () => {
         if (sandboxStarted) return true;
         patch({ daytona: "starting", status: "Starting Daytona sandbox…" });
-        let res = await sandboxAction({ data: { projectId: currentId, action: "connect" } });
+        let res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "connect" } });
         sandboxStarted = true;
         for (let i = 0; i < 25 && res.state !== "started"; i++) {
           if (stopped()) return false;
           await new Promise((resolve) => setTimeout(resolve, 2000));
-          res = await sandboxAction({ data: { projectId: currentId, action: "status" } });
+          res = await sandboxAction({ data: { projectId: await sandboxProject(), action: "status" } });
         }
         const ok = res.state === "started";
         patch({ daytona: ok ? "ready" : "error" });
@@ -951,13 +957,13 @@ export function ChatWorkspace({
               },
             ];
           patch({ status: "Syncing files to Daytona…" });
-          await sandboxAction({ data: { projectId: currentId, action: "sync" } });
+          await sandboxAction({ data: { projectId: await sandboxProject(), action: "sync" } });
           for (const command of commands) {
             if (stopped()) break;
             patch({ status: `Running: ${command.slice(0, 60)}` });
             const res = await sandboxAction({
               data: {
-                projectId: currentId,
+                projectId: await sandboxProject(),
                 action: "execute",
                 command,
                 ...(sandboxCwd ? { cwd: sandboxCwd } : {}),
@@ -1048,7 +1054,7 @@ export function ChatWorkspace({
       } finally {
         if (sandboxStarted) {
           try {
-            await sandboxAction({ data: { projectId: currentId, action: "stop" } });
+            await sandboxAction({ data: { projectId: await sandboxProject(), action: "stop" } });
           } catch {
             // Best-effort shutdown
           }
@@ -1057,7 +1063,7 @@ export function ChatWorkspace({
         patch({ paused: false, awaitingApproval: false });
       }
     },
-    [generate],
+    [generate, sandboxProject],
   );
 
   const sendMessage = useCallback(
