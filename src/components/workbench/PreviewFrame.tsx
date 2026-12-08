@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ExternalLink,
+  Link2,
   Lock,
   Maximize2,
   Minimize2,
