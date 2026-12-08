@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { cloudAdmin } from "@/lib/cloud.functions";
 import { getCommunityProject } from "@/lib/community.functions";
 import { communityFiles } from "@/lib/community";
-import { inferLanguage } from "@/lib/workspace-tools";
+import { inferLanguage } from "@/lib/artifact-parser";
 import { StandalonePreview } from "@/components/workbench/StandalonePreview";
 import type { CloudConnection } from "@/lib/cloud-bridge";
 import type { WorkspaceFile } from "@/lib/types";

@@ -6,6 +6,10 @@
 - [x] Chat home: centered prompt, recent projects, quick-start templates and real plan usage
 - [ ] Current request: personalized chat greeting and precisely centered composer (chat only)
 - [ ] Current request: working multi-file React/TypeScript live preview
+- [x] Cloud terminal works with Daytona's European servers
+- [x] Attach images moved into the + menu; Secrets as a workbench tab and an in-chat card
+- [ ] Preview link: page /preview/$projectId exists; still to do: make the Preview's open-in-new-tab button and address bar use it (replaces about:blank)
+- [ ] Security hardening from the review: Cloud file ownership and download checks, keys passed to terminal commands, owner-only default table rules, secret-file filter before GitHub push and native build, checkpoint size limits
 - [ ] Parallel multi-agent system (agents work at the same time, supervisor merges and checks conflicts)
 - [ ] AI testing agent (opens the app, clicks, fills forms, finds and fixes errors)
 - [ ] AI code review after every build
