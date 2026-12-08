@@ -70,6 +70,11 @@ export async function createSandbox(projectId: string, userId: string) {
   );
 }
 
+/** Daytona serves sandboxes from regional proxy domains (US on .net, Europe on .eu). */
+export function isTrustedDaytonaHost(hostname: string) {
+  return /(?:^|\.)(?:daytona\.io|daytona\.works|daytonaproxy\d*\.(?:net|eu))$/.test(hostname);
+}
+
 // The signed toolbox URL is a short-lived server-only capability, never sent to the browser.
 async function toolboxBase(id: string): Promise<URL> {
   const signed = await daytonaRequest(
@@ -84,10 +89,7 @@ async function toolboxBase(id: string): Promise<URL> {
     throw new Error("Daytona toolbox is unavailable");
   }
   const base = new URL(signed.url);
-  if (
-    base.protocol !== "https:" ||
-    !/(?:^|\.)(?:daytona\.io|daytona\.works|daytonaproxy\d*\.net)$/.test(base.hostname)
-  ) {
+  if (base.protocol !== "https:" || !isTrustedDaytonaHost(base.hostname)) {
     throw new Error("Untrusted Daytona toolbox address");
   }
   return base;

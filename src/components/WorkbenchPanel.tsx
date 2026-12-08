@@ -42,9 +42,11 @@ import { CodeView } from "@/components/workbench/CodeView";
 import { BuildPanel } from "@/components/workbench/BuildPanel";
 import { VersionsPanel } from "@/components/workbench/VersionsPanel";
 import { MobilePreview } from "@/components/workbench/MobilePreview";
+import { SecretsPanel } from "@/components/workbench/SecretsPanel";
+import type { SecretRequest } from "@/lib/workspace-protocol";
 import type { WorkspaceFile } from "@/lib/types";
 
-export type WorkbenchTab = "preview" | "code" | "build" | "cloud" | "terminal";
+export type WorkbenchTab = "preview" | "code" | "build" | "secrets" | "cloud" | "terminal";
 type FileMap = Record<string, WorkspaceFile>;
 
 interface WorkbenchPanelProps {
@@ -61,13 +63,14 @@ interface WorkbenchPanelProps {
   dirty: boolean;
   saving: boolean;
   persisted: boolean;
-  secretCount: number;
+  savedSecrets: string[];
+  secretRequests: SecretRequest[];
+  onKeysChanged: (names: string[]) => void;
   onSave: () => void;
   ensureProject: () => Promise<string>;
   onReplaceFiles: (files: FileMap) => void;
   onUpdateFile: (path: string, content: string) => void;
   onLoadProject: (id: string, name: string, files: FileMap) => void;
-  onOpenSecrets: () => void;
   cloud: CloudStatus | null;
   previewCloud: PreviewCloud | null;
   runCloud: (action: CloudAction) => Promise<CloudResult>;
@@ -85,6 +88,7 @@ const TABS: Array<{ id: WorkbenchTab; label: string; icon: typeof Eye }> = [
   { id: "preview", label: "Preview", icon: Eye },
   { id: "code", label: "Code", icon: Code2 },
   { id: "build", label: "Build", icon: Hammer },
+  { id: "secrets", label: "Secrets", icon: KeyRound },
 ];
 
 type MoreItem = "analytics" | "database" | "users" | "files" | "terminal" | "connection";
@@ -125,6 +129,9 @@ export function WorkbenchPanel(props: WorkbenchPanelProps) {
   const hasFiles = Object.keys(files).length > 0;
   // While the AI writes, follow the file it is working on.
   const codePath = streaming && livePath ? livePath : selectedPath;
+  const missingSecrets = props.secretRequests.filter(
+    (request) => !props.savedSecrets.includes(request.name),
+  ).length;
 
   const changeFiles = (next: FileMap) => {
     setUndo((previous) => [...previous.slice(-49), files]);
@@ -219,21 +226,6 @@ export function WorkbenchPanel(props: WorkbenchPanelProps) {
             props.onLoadProject(id, name, next);
           }}
         />
-        <Button
-          variant="ghost"
-          size="icon"
-          title="Project API keys"
-          aria-label="Project API keys"
-          className="relative"
-          onClick={props.onOpenSecrets}
-        >
-          <KeyRound />
-          {props.secretCount > 0 && (
-            <span className="absolute right-1 top-1 flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
-              {props.secretCount}
-            </span>
-          )}
-        </Button>
         <VersionsPanel
           files={files}
           disabled={streaming || !hasFiles}
@@ -321,6 +313,14 @@ export function WorkbenchPanel(props: WorkbenchPanelProps) {
                 {fileCount}
               </span>
             )}
+            {id === "secrets" && props.savedSecrets.length > 0 && (
+              <span className="rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
+                {props.savedSecrets.length}
+              </span>
+            )}
+            {id === "secrets" && missingSecrets > 0 && (
+              <span className="size-1.5 rounded-full bg-primary" aria-label="Keys needed" />
+            )}
             {id === "code" && streaming && livePath && (
               <span className="size-1.5 animate-pulse rounded-full bg-primary" />
             )}
@@ -372,7 +372,14 @@ export function WorkbenchPanel(props: WorkbenchPanelProps) {
           projectId={persisted ? projectId : ""}
           ensureProject={props.ensureProject}
           hasFiles={hasFiles}
-          onOpenSecrets={props.onOpenSecrets}
+          onOpenSecrets={() => onTabChange("secrets")}
+        />
+      ) : tab === "secrets" ? (
+        <SecretsPanel
+          saved={props.savedSecrets}
+          requests={props.secretRequests}
+          ensureProject={props.ensureProject}
+          onKeysChanged={props.onKeysChanged}
         />
       ) : tab === "cloud" ? (
         <CloudPanel

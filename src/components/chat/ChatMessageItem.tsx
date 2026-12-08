@@ -1,4 +1,5 @@
 import { ChatImages } from "@/components/chat/ChatImages";
+import { SecretRequestCard } from "@/components/chat/SecretRequestCard";
 import { ResearchActivity } from "@/components/chat/ResearchActivity";
 import { queueTerminalCommands } from "@/lib/terminal-queue";
 import { memo, useMemo } from "react";
@@ -42,7 +43,9 @@ interface ChatMessageItemProps {
   savedSecrets: string[];
   onOpenWorkbench: () => void;
   onBuildPlan: () => void;
-  onOpenSecrets: (requests: SecretRequest[]) => void;
+  onOpenSecrets: () => void;
+  ensureProject: () => Promise<string>;
+  onKeysChanged: (names: string[]) => void;
 }
 
 const copy = (text: string) => {
@@ -61,6 +64,8 @@ function ChatMessageItemBase({
   onOpenWorkbench,
   onBuildPlan,
   onOpenSecrets,
+  ensureProject,
+  onKeysChanged,
 }: ChatMessageItemProps) {
   const parsed = useMemo(() => {
     if (message.role === "user") return null;
@@ -343,26 +348,13 @@ function ChatMessageItemBase({
       )}
 
       {parsed.secrets.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-brand-accent-soft px-4 py-3">
-          <span className="flex min-w-0 items-center gap-3">
-            <KeyRound className="size-4 shrink-0 text-primary" />
-            <span className="min-w-0 text-xs">
-              <span className="block font-semibold text-foreground">
-                {missingSecrets.length ? "API keys needed" : "API keys saved"}
-              </span>
-              <span className="block truncate font-mono text-muted-foreground">
-                {parsed.secrets.map((secret) => secret.name).join(", ")}
-              </span>
-            </span>
-          </span>
-          <Button
-            size="sm"
-            variant={missingSecrets.length ? "default" : "outline"}
-            onClick={() => onOpenSecrets(parsed.secrets)}
-          >
-            {missingSecrets.length ? "Add keys" : "Manage"}
-          </Button>
-        </div>
+        <SecretRequestCard
+          requests={parsed.secrets}
+          saved={savedSecrets}
+          ensureProject={ensureProject}
+          onKeysChanged={onKeysChanged}
+          onManage={onOpenSecrets}
+        />
       )}
 
       {!active && message.content && (

@@ -22,7 +22,6 @@ import { ModeSelector } from "@/components/ModeSelector";
 import { PlatformSelector } from "@/components/PlatformSelector";
 import { VoiceInput } from "@/components/VoiceInput";
 import { ChatImages } from "@/components/chat/ChatImages";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -124,7 +123,7 @@ export function ChatComposer({
           accept={IMAGE_TYPES.join(",")}
           multiple
           className="hidden"
-          aria-label="Attach images"
+          aria-label="Choose images to attach"
           onChange={(event) => { onFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }}
         />
         {dragging && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-sm text-primary"><ImagePlus className="mr-2 size-5" />Drop images</div>}
@@ -161,12 +160,12 @@ export function ChatComposer({
         />
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-            <Button variant="ghost" size="icon" className="prompt-icon shrink-0" disabled={busy || attachments.length >= IMAGE_LIMIT} title="Attach images" aria-label="Attach images" onClick={() => fileInputRef.current?.click()}><ImagePlus className="size-4" /></Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" aria-label="More actions" title="More actions" className="prompt-icon"><Plus className="size-4" /></button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-44">
+                <DropdownMenuItem disabled={busy || attachments.length >= IMAGE_LIMIT} onSelect={() => fileInputRef.current?.click()} className="gap-2 py-2"><ImagePlus className="size-4 text-muted-foreground" /> Attach images</DropdownMenuItem>
                 <DropdownMenuItem disabled={busy} onSelect={onNewChat} className="gap-2 py-2"><Plus className="size-4 text-muted-foreground" /> New chat</DropdownMenuItem>
                 <DropdownMenuItem onSelect={onOpenSkills} className="gap-2 py-2"><BookOpen className="size-4 text-muted-foreground" /> Skills</DropdownMenuItem>
                 <DropdownMenuItem onSelect={onOpenSecrets} className="gap-2 py-2"><KeyRound className="size-4 text-muted-foreground" /> Project keys</DropdownMenuItem>

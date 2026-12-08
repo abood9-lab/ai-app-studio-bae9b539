@@ -69,7 +69,6 @@ import { SwarmAgentView } from "@/components/swarm/SwarmAgentView";
 import { wantsNativeBuild } from "@/lib/native-builds";
 import { TERMINAL_EVENT } from "@/lib/terminal-queue";
 import type { PlanningAnswer } from "@/components/PlanningModal";
-import { ProjectSecretsModal } from "@/components/ProjectSecretsModal";
 import { ChatMessageItem } from "@/components/chat/ChatMessageItem";
 import { Button } from "@/components/ui/button";
 import {
@@ -207,10 +206,8 @@ export function ChatWorkspace({
   const [cloudVersion, setCloudVersion] = useState(0);
 
   const [planning, setPlanning] = useState<PlanningState | null>(null);
-  const [secretsModal, setSecretsModal] = useState<{ open: boolean; requests: SecretRequest[] }>({
-    open: false,
-    requests: [],
-  });
+  // Keys the AI asked for in its latest reply; shown in the chat and in the Secrets tab.
+  const [secretRequests, setSecretRequests] = useState<SecretRequest[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const [swarmView, setSwarmView] = useState<SwarmView | null>(null);
@@ -286,6 +283,7 @@ export function ChatWorkspace({
     setProjectName(DEFAULT_PROJECT_NAME);
     setSavedSnapshot("");
     setSecretNames([]);
+    setSecretRequests([]);
     setCloud(null);
     setActiveChatId("");
   }, []);
@@ -400,6 +398,7 @@ export function ChatWorkspace({
       setProjectId("");
       setSavedSnapshot("");
       setSecretNames([]);
+      setSecretRequests([]);
       setCloud(null);
       if (Object.keys(extracted).length) setWorkbenchOpen(true);
     })();
@@ -640,7 +639,7 @@ export function ChatWorkspace({
           const requests = extractSecretRequests(accumulated).filter(
             (request) => !secretNamesRef.current.includes(request.name),
           );
-          if (requests.length) setSecretsModal({ open: true, requests });
+          if (requests.length) setSecretRequests(requests);
           if (wantsNativeBuild(accumulated)) {
             setWorkbenchOpen(true);
             setTab("build");
@@ -1138,10 +1137,10 @@ export function ChatWorkspace({
   }, [sendMessage]);
 
   const openWorkbench = useCallback(() => setWorkbenchOpen(true), []);
-  const openSecrets = useCallback(
-    (requests: SecretRequest[]) => setSecretsModal({ open: true, requests }),
-    [],
-  );
+  const openSecrets = useCallback(() => {
+    setWorkbenchOpen(true);
+    setTab("secrets");
+  }, []);
 
   const openHomeProject = useCallback(async (project: ChatProject) => {
     try {
@@ -1358,7 +1357,7 @@ export function ChatWorkspace({
       onSubmitAnswers={submitAnswers}
       onNewChat={startNewChat}
       onOpenSkills={() => setSkillsOpen(true)}
-      onOpenSecrets={() => setSecretsModal({ open: true, requests: [] })}
+      onOpenSecrets={openSecrets}
       onOpenWorkbench={() => setWorkbenchOpen(true)}
       onProviderSelect={(nextProvider, nextModel) => {
         setProvider(nextProvider);
@@ -1567,6 +1566,8 @@ export function ChatWorkspace({
                       onOpenWorkbench={openWorkbench}
                       onBuildPlan={buildPlan}
                       onOpenSecrets={openSecrets}
+                      ensureProject={ensureProject}
+                      onKeysChanged={setSecretNames}
                     />
                   ))}
                   <div ref={messagesEndRef} />
@@ -1644,7 +1645,9 @@ export function ChatWorkspace({
                 dirty={dirty}
                 saving={saving}
                 persisted={persisted}
-                secretCount={secretNames.length}
+                savedSecrets={secretNames}
+                secretRequests={secretRequests}
+                onKeysChanged={setSecretNames}
                 onSave={() =>
                   void saveProject().catch((error: unknown) =>
                     toast.error(
@@ -1674,7 +1677,6 @@ export function ChatWorkspace({
                   void refreshSecrets(id);
                   void refreshCloud(id);
                 }}
-                onOpenSecrets={() => setSecretsModal({ open: true, requests: [] })}
                 cloud={cloud}
                 previewCloud={previewCloud}
                 runCloud={runCloud}
@@ -1684,14 +1686,6 @@ export function ChatWorkspace({
           </AnimatePresence>
         </div>
       )}
-
-      <ProjectSecretsModal
-        open={secretsModal.open}
-        requests={secretsModal.requests}
-        ensureProject={ensureProject}
-        onClose={() => setSecretsModal((current) => ({ ...current, open: false }))}
-        onKeysChanged={setSecretNames}
-      />
 
       <SkillsModal isOpen={skillsOpen} userId={user?.id} onClose={() => setSkillsOpen(false)} />
       <ProfileModal

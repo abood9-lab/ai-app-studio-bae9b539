@@ -21,6 +21,7 @@ import { Route as ApiEnhancerRouteImport } from './routes/api/enhancer'
 import { Route as ApiModelsRouteImport } from './routes/api/models'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatIdRouteImport } from './routes/chat.$id'
+import { Route as PreviewProjectIdRouteImport } from './routes/preview.$projectId'
 import { Route as ProjectProjectIdRouteImport } from './routes/project.$projectId'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
 import { Route as ApiAdminStorageRouteImport } from './routes/api/admin/storage'
@@ -87,6 +88,11 @@ const ChatIdRoute = ChatIdRouteImport.update({
   path: '/chat/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PreviewProjectIdRoute = PreviewProjectIdRouteImport.update({
+  id: '/preview/$projectId',
+  path: '/preview/$projectId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectProjectIdRoute = ProjectProjectIdRouteImport.update({
   id: '/project/$projectId',
   path: '/project/$projectId',
@@ -126,6 +132,7 @@ export interface FileRoutesByFullPath {
   '/api/enhancer': typeof ApiEnhancerRoute
   '/api/models': typeof ApiModelsRoute
   '/chat/$id': typeof ChatIdRoute
+  '/preview/$projectId': typeof PreviewProjectIdRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/u/$username': typeof UUsernameRoute
   '/chat/': typeof ChatIndexRoute
@@ -145,6 +152,7 @@ export interface FileRoutesByTo {
   '/api/enhancer': typeof ApiEnhancerRoute
   '/api/models': typeof ApiModelsRoute
   '/chat/$id': typeof ChatIdRoute
+  '/preview/$projectId': typeof PreviewProjectIdRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/u/$username': typeof UUsernameRoute
   '/chat': typeof ChatIndexRoute
@@ -165,6 +173,7 @@ export interface FileRoutesById {
   '/api/enhancer': typeof ApiEnhancerRoute
   '/api/models': typeof ApiModelsRoute
   '/chat/$id': typeof ChatIdRoute
+  '/preview/$projectId': typeof PreviewProjectIdRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/u/$username': typeof UUsernameRoute
   '/chat/': typeof ChatIndexRoute
@@ -186,6 +195,7 @@ export interface FileRouteTypes {
     | '/api/enhancer'
     | '/api/models'
     | '/chat/$id'
+    | '/preview/$projectId'
     | '/project/$projectId'
     | '/u/$username'
     | '/chat/'
@@ -205,6 +215,7 @@ export interface FileRouteTypes {
     | '/api/enhancer'
     | '/api/models'
     | '/chat/$id'
+    | '/preview/$projectId'
     | '/project/$projectId'
     | '/u/$username'
     | '/chat'
@@ -224,6 +235,7 @@ export interface FileRouteTypes {
     | '/api/enhancer'
     | '/api/models'
     | '/chat/$id'
+    | '/preview/$projectId'
     | '/project/$projectId'
     | '/u/$username'
     | '/chat/'
@@ -244,6 +256,7 @@ export interface RootRouteChildren {
   ApiEnhancerRoute: typeof ApiEnhancerRoute
   ApiModelsRoute: typeof ApiModelsRoute
   ChatIdRoute: typeof ChatIdRoute
+  PreviewProjectIdRoute: typeof PreviewProjectIdRoute
   ProjectProjectIdRoute: typeof ProjectProjectIdRoute
   UUsernameRoute: typeof UUsernameRoute
   ChatIndexRoute: typeof ChatIndexRoute
@@ -338,6 +351,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/preview/$projectId': {
+      id: '/preview/$projectId'
+      path: '/preview/$projectId'
+      fullPath: '/preview/$projectId'
+      preLoaderRoute: typeof PreviewProjectIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/project/$projectId': {
       id: '/project/$projectId'
       path: '/project/$projectId'
@@ -388,6 +408,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiEnhancerRoute: ApiEnhancerRoute,
   ApiModelsRoute: ApiModelsRoute,
   ChatIdRoute: ChatIdRoute,
+  PreviewProjectIdRoute: PreviewProjectIdRoute,
   ProjectProjectIdRoute: ProjectProjectIdRoute,
   UUsernameRoute: UUsernameRoute,
   ChatIndexRoute: ChatIndexRoute,
