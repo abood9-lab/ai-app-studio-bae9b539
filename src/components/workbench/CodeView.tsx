@@ -1,19 +1,12 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
-import {
-  Check,
-  FileCode,
-  FileJson,
-  FileText,
-  FileType,
-  Loader2,
-  Palette,
-  Plus,
-  Redo2,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+import { ChevronRight, Loader2, Redo2, Trash2, Undo2 } from "lucide-react";
 import type { WorkspaceFile } from "@/lib/types";
+import { FileTree, fileVisual } from "@/components/workbench/FileTree";
+
+const TREE_WIDTH = 224;
+const TREE_MIN = 150;
+const TREE_MAX = 480;
 
 const languageFor = (path: string) => {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
@@ -42,14 +35,6 @@ interface CodeViewProps {
   onChange: (path: string, content: string) => void;
 }
 
-const fileIcon = (path: string) => {
-  if (/\.html?$/i.test(path)) return FileCode;
-  if (/\.(css|scss)$/i.test(path)) return Palette;
-  if (/\.json$/i.test(path)) return FileJson;
-  if (/\.(md|txt)$/i.test(path)) return FileText;
-  return FileType;
-};
-
 export function CodeView({
   files,
   selectedPath,
@@ -71,6 +56,26 @@ export function CodeView({
   const lineCount = useMemo(() => content.split("\n").length, [content]);
   type MonacoEditor = Parameters<OnMount>[0];
   const editorRef = useRef<MonacoEditor | null>(null);
+  const [treeWidth, setTreeWidth] = useState(TREE_WIDTH);
+  const crumbs = useMemo(() => activePath.split("/").filter(Boolean), [activePath]);
+  const { Icon: ActiveIcon, tint: activeTint } = fileVisual(activePath);
+
+  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = event.currentTarget.parentElement?.getBoundingClientRect().width ?? treeWidth;
+    const move = (e: PointerEvent) =>
+      setTreeWidth(Math.max(TREE_MIN, Math.min(TREE_MAX, startWidth + e.clientX - startX)));
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  };
+
   const isDark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
 
   // Keep the newest line in view while the AI is typing.
@@ -84,58 +89,50 @@ export function CodeView({
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="thin-scroll flex w-36 shrink-0 flex-col overflow-y-auto border-r border-border bg-sidebar sm:w-48">
-        <div className="flex items-center justify-between px-3 py-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Files
-          </span>
-          <button
-            type="button"
-            className={smallButton}
-            title="New file"
-            aria-label="New file"
-            disabled={streaming}
-            onClick={onCreate}
-          >
-            <Plus className="size-3.5" />
-          </button>
-        </div>
-        <ul className="space-y-0.5 px-1.5 pb-3">
-          {paths.map((path) => {
-            const Icon = fileIcon(path);
-            const writing = streaming && path === livePath;
-            return (
-              <li key={path}>
-                <button
-                  type="button"
-                  title={path}
-                  onClick={() => onSelect(path)}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-xs transition-colors ${
-                    activePath === path
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                      : "text-sidebar-foreground/80 hover:bg-secondary"
-                  }`}
-                >
-                  <Icon className="size-3.5 shrink-0 opacity-70" />
-                  <span className="min-w-0 flex-1 truncate">{path}</span>
-                  {writing ? (
-                    <Loader2 className="size-3 shrink-0 animate-spin text-primary" />
-                  ) : (
-                    streaming && <Check className="size-3 shrink-0 text-success" />
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+      <div
+        className="relative flex shrink-0 flex-col border-r border-border bg-sidebar"
+        style={{ width: `min(${treeWidth}px, 45%)` }}
+      >
+        <FileTree
+          paths={paths}
+          activePath={activePath}
+          livePath={livePath}
+          streaming={streaming}
+          onSelect={onSelect}
+          onCreate={onCreate}
+        />
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize file explorer"
+          title="Drag to resize"
+          onPointerDown={startResize}
+          onDoubleClick={() => setTreeWidth(TREE_WIDTH)}
+          className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/30 active:bg-primary/40"
+        />
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col bg-background">
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-mono text-xs text-foreground">
-              {activePath || "No file selected"}
-            </span>
+            {activePath ? (
+              <nav aria-label="File path" className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs">
+                {crumbs.map((part, i) => {
+                  const last = i === crumbs.length - 1;
+                  return (
+                    <span key={`${i}-${part}`} className={`flex items-center gap-0.5 ${last ? "min-w-0" : "shrink-0 max-sm:hidden"}`}>
+                      {i > 0 && <ChevronRight className="size-3 shrink-0 text-muted-foreground/60 max-sm:hidden" />}
+                      {last && <ActiveIcon className={`mr-1 size-3.5 shrink-0 ${activeTint}`} />}
+                      <span className={last ? "truncate font-medium text-foreground" : "text-muted-foreground"}>
+                        {part}
+                      </span>
+                    </span>
+                  );
+                })}
+              </nav>
+            ) : (
+              <span className="truncate text-xs text-muted-foreground">No file selected</span>
+            )}
             {isLive && (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand-accent-soft px-2 py-0.5 text-[11px] font-medium text-primary">
                 <span className="size-1.5 animate-pulse rounded-full bg-primary" /> AI is writing

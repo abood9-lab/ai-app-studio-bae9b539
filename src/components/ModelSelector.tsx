@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, Search, Sparkles, KeyRound, Zap, Brain, Code2, Gift, Layers } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { ModelCategory, ModelsApiResponse, ProviderId } from "@/lib/types";
+import { Check, ChevronDown, KeyRound, Search } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ProviderLogo } from "@/components/models/ProviderLogo";
+import type { ModelInfo, ModelsApiResponse, ProviderCatalog, ProviderId } from "@/lib/types";
 
 interface ModelSelectorProps {
   provider: ProviderId;
@@ -9,27 +20,122 @@ interface ModelSelectorProps {
   onSelect: (provider: ProviderId, model: string) => void;
 }
 
-const CATEGORIES: Array<{ id: "all" | ModelCategory; label: string; icon: typeof Zap }> = [
-  { id: "all", label: "All", icon: Layers },
-  { id: "free", label: "Free", icon: Gift },
-  { id: "coding", label: "Coding", icon: Code2 },
-  { id: "reasoning", label: "Reasoning", icon: Brain },
-  { id: "fast", label: "Fast", icon: Zap },
-];
-
-const PROVIDER_META: Record<ProviderId, { short: string; tagline: string }> = {
-  lovable: { short: "AI", tagline: "Built-in, no key needed" },
-  openrouter: { short: "OR", tagline: "Hundreds of models, one key" },
-  groq: { short: "GQ", tagline: "Ultra-fast inference" },
-  gemini: { short: "GM", tagline: "Google Gemini family" },
+const PROVIDER_TAGLINE: Record<ProviderId, string> = {
+  lovable: "Built in, no key needed",
+  openrouter: "Hundreds of models, one key",
+  groq: "Ultra-fast inference",
+  gemini: "Google Gemini family",
 };
 
-export function ModelSelector({ provider, model, onSelect }: ModelSelectorProps) {
-  const [open, setOpen] = useState(false);
-  const [catalog, setCatalog] = useState<ModelsApiResponse | null>(null);
+/** A provider's model list gets a search field once it is longer than this. */
+const SEARCH_FROM = 8;
+
+function ProviderModels({
+  catalog,
+  selectedModel,
+  onPick,
+}: {
+  catalog: ProviderCatalog;
+  selectedModel: string | null;
+  onPick: (model: ModelInfo) => void;
+}) {
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<"all" | ModelCategory>("all");
-  const [activeProvider, setActiveProvider] = useState<ProviderId | "all">("all");
+  const models = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return catalog.models;
+    return catalog.models.filter(
+      (m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
+    );
+  }, [catalog.models, query]);
+
+  return (
+    <DropdownMenuSubContent
+      sideOffset={8}
+      alignOffset={-6}
+      collisionPadding={8}
+      className="flex max-h-[min(70vh,26rem)] w-[min(20rem,calc(100vw-1rem))] flex-col rounded-xl p-0"
+    >
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+        <ProviderLogo provider={catalog.id} className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold">{catalog.name}</span>
+        <span className="shrink-0 text-[10px] text-muted-foreground">
+          {catalog.models.length} {catalog.models.length === 1 ? "model" : "models"}
+        </span>
+      </div>
+      {!catalog.configured && (
+        <p className="flex items-center gap-1.5 border-b border-border bg-secondary/50 px-3 py-1.5 text-[11px] text-muted-foreground">
+          <KeyRound className="size-3 shrink-0" /> Uses built-in AI until a key is added
+        </p>
+      )}
+      {catalog.models.length > SEARCH_FROM && (
+        <div className="relative border-b border-border">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            // Keep the menu's type-to-jump and arrow keys from stealing what is typed here.
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") e.stopPropagation();
+            }}
+            placeholder={`Search ${catalog.name} models…`}
+            aria-label={`Search ${catalog.name} models`}
+            className="h-9 w-full bg-transparent pl-9 pr-3 text-xs outline-hidden placeholder:text-muted-foreground"
+          />
+        </div>
+      )}
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto p-1">
+        {models.length === 0 && (
+          <p className="px-3 py-6 text-center text-xs text-muted-foreground">No models match.</p>
+        )}
+        {models.map((m) => {
+          const selected = m.id === selectedModel;
+          return (
+            <DropdownMenuItem
+              key={m.id}
+              onSelect={() => onPick(m)}
+              className="items-start gap-2.5 rounded-lg px-2.5 py-2"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-[13px] font-semibold text-foreground">
+                    {m.name}
+                  </span>
+                  {m.pricing && (
+                    <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                      {m.pricing}
+                    </span>
+                  )}
+                </span>
+                <span className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                  {m.description}
+                </span>
+                {m.capabilities.length > 0 && (
+                  <span className="mt-1.5 flex flex-wrap gap-1">
+                    {m.capabilities.slice(0, 4).map((c) => (
+                      <span
+                        key={c}
+                        className="rounded-md border border-border bg-background px-1.5 py-px text-[10px] text-muted-foreground"
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </span>
+              <Check
+                className={`mt-0.5 size-4 shrink-0 text-primary ${selected ? "" : "invisible"}`}
+                aria-hidden={!selected}
+              />
+            </DropdownMenuItem>
+          );
+        })}
+      </div>
+    </DropdownMenuSubContent>
+  );
+}
+
+export function ModelSelector({ provider, model, onSelect }: ModelSelectorProps) {
+  const [catalog, setCatalog] = useState<ModelsApiResponse | null>(null);
 
   useEffect(() => {
     fetch("/api/models")
@@ -44,132 +150,70 @@ export function ModelSelector({ provider, model, onSelect }: ModelSelectorProps)
   const current = providers.find((p) => p.id === provider)?.models.find((m) => m.id === model);
   const label = current?.name ?? model.split("/").pop() ?? "Choose model";
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return providers
-      .filter((p) => activeProvider === "all" || p.id === activeProvider)
-      .flatMap((p) => p.models.map((m) => ({ ...m, providerName: p.name, configured: p.configured })))
-      .filter(
-        (m) =>
-          (category === "all" || m.categories.includes(category)) &&
-          (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || m.providerName.toLowerCase().includes(q)),
-      );
-  }, [providers, activeProvider, category, query]);
-
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={`Model: ${label}`}
-        className="group inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Model: ${label}`}
+          className="group inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary data-[state=open]:bg-secondary"
+        >
+          <ProviderLogo provider={provider} className="size-3.5 shrink-0" />
+          <span className="max-w-[140px] truncate">{label}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        side="top"
+        sideOffset={8}
+        collisionPadding={8}
+        className="w-64 rounded-xl p-1.5"
       >
-        <span className="max-w-[140px] truncate">{label}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-      </button>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-3xl gap-0 overflow-hidden p-0 sm:rounded-2xl">
-          <DialogHeader className="hero-aurora border-b border-border px-6 pb-4 pt-6 text-left">
-            <DialogTitle className="text-xl tracking-tight">Choose your AI</DialogTitle>
-            <DialogDescription>Pick a provider, then the model that fits your task.</DialogDescription>
-            <div className="relative mt-4">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search models or providers…"
-                className="h-11 w-full rounded-xl border border-input bg-background pl-10 pr-3 text-sm focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/15"
-              />
-            </div>
-          </DialogHeader>
-
-          <div className="grid h-[min(60vh,520px)] grid-cols-1 sm:grid-cols-[220px_1fr]">
-            <aside className="thin-scroll hidden space-y-1 overflow-y-auto border-r border-border bg-secondary/40 p-3 sm:block">
-              <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">Providers</p>
-              {[{ id: "all" as const, name: "All providers", configured: true }, ...providers].map((p) => {
-                const meta = p.id === "all" ? { short: "∗", tagline: "Everything available" } : PROVIDER_META[p.id];
-                const active = activeProvider === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setActiveProvider(p.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl p-2 text-left transition-all ${active ? "bg-card shadow-sm ring-1 ring-primary/40" : "hover:bg-card/70"}`}
-                  >
-                    <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold ${active ? "send-orb text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                      {meta.short}
+        <DropdownMenuLabel className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+          Select model
+        </DropdownMenuLabel>
+        {!catalog && (
+          <p className="px-2 py-4 text-center text-xs text-muted-foreground">Loading models…</p>
+        )}
+        {providers.map((p) => {
+          const active = p.id === provider;
+          return (
+            <DropdownMenuSub key={p.id}>
+              <DropdownMenuSubTrigger className="gap-2.5 rounded-lg px-2 py-2 [&>svg:last-child]:text-muted-foreground">
+                <span
+                  className={`flex size-8 shrink-0 items-center justify-center rounded-lg border ${active ? "border-primary/40 bg-accent" : "border-border bg-background"}`}
+                >
+                  <ProviderLogo provider={p.id} className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-[13px] font-semibold text-foreground">
+                      {p.name}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-foreground">{p.name}</span>
-                      <span className="block truncate text-[10px] text-muted-foreground">{meta.tagline}</span>
-                    </span>
-                    {p.id !== "all" && !p.configured && <KeyRound className="size-3 text-muted-foreground" />}
-                  </button>
-                );
-              })}
-            </aside>
-
-            <section className="flex min-h-0 flex-col">
-              <div className="flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
-                {CATEGORIES.map(({ id, label: l, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setCategory(id)}
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors ${category === id ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:text-foreground"}`}
-                  >
-                    <Icon className="size-3" /> {l}
-                  </button>
-                ))}
-              </div>
-              <div className="thin-scroll grid flex-1 content-start gap-2 overflow-y-auto p-4 md:grid-cols-2">
-                {!catalog && <p className="col-span-full py-10 text-center text-sm text-muted-foreground">Loading models…</p>}
-                {catalog && filtered.length === 0 && (
-                  <p className="col-span-full py-10 text-center text-sm text-muted-foreground">No models match your search.</p>
+                    {active && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+                  </span>
+                  <span className="block truncate text-[11px] font-normal text-muted-foreground">
+                    {active && current ? current.name : PROVIDER_TAGLINE[p.id]}
+                  </span>
+                </span>
+                {!p.configured && (
+                  <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    Key
+                  </span>
                 )}
-                {filtered.map((m) => {
-                  const selected = m.provider === provider && m.id === model;
-                  return (
-                    <button
-                      key={`${m.provider}-${m.id}`}
-                      type="button"
-                      onClick={() => {
-                        onSelect(m.provider, m.id);
-                        setOpen(false);
-                      }}
-                      className={`group relative flex flex-col rounded-xl border p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-md ${selected ? "border-primary bg-accent/60 ring-2 ring-primary/25" : "border-border bg-card hover:border-primary/40"}`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-semibold text-foreground">{m.name}</span>
-                        {selected && (
-                          <span className="send-orb flex size-5 items-center justify-center rounded-full text-primary-foreground">
-                            <Check className="size-3" />
-                          </span>
-                        )}
-                      </div>
-                      <span className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{m.providerName}</span>
-                      <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{m.description}</p>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {m.categories.map((c) => (
-                          <span key={c} className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] capitalize text-muted-foreground">{c}</span>
-                        ))}
-                        {m.pricing && <span className="ml-auto text-[10px] text-muted-foreground">{m.pricing}</span>}
-                      </div>
-                      {!m.configured && (
-                        <span className="mt-2 inline-flex items-center gap-1 text-[10px] text-primary">
-                          <Sparkles className="size-3" /> Uses built-in AI until a key is added
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuPortal>
+                <ProviderModels
+                  catalog={p}
+                  selectedModel={active ? model : null}
+                  onPick={(m) => onSelect(m.provider, m.id)}
+                />
+              </DropdownMenuPortal>
+            </DropdownMenuSub>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
